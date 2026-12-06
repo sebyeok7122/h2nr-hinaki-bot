@@ -26,7 +26,12 @@ function getCurrentKstTime() {
 }
 function logRejected(interaction, session, reason) {
   if (session) logSetup(session, `❌ [구인설정] ${reason}`, `입력 채널 ${interaction.channelId}`);
-  else console.log(`[구인설정] ❌ ${reason} · 사용자 ${interaction.user.id} · 채널 ${interaction.channelId}`);
+  else {
+    const name = interaction.member?.nickname || interaction.member?.nick || interaction.member?.displayName || interaction.user?.globalName || interaction.user?.username || interaction.user.id;
+    const channel = interaction.channel?.name || interaction.channelId;
+    const clean = value => String(value).replace(/[\r\n\t\u2028\u2029]/g, ' ');
+    console.log(`[구인설정] ❌ ${reason} · 구인자 @${clean(name)} · #${clean(channel)} · [사용자 ${interaction.user.id} / 채널 ${interaction.channelId}]`);
+  }
 }
 
 async function createRecruitmentFromSession(interaction, session, description) {

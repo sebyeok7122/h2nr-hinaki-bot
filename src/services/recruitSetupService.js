@@ -6,9 +6,35 @@ function getKey(guildId, userId) {
   return `${guildId}:${userId}`;
 }
 
+const LOG_TYPES = {
+  GENERAL: '일반구인', RANKED: '경쟁구인', GENERAL_HARD: '일반빡겜',
+  RANKED_HARD: '경쟁빡겜', NEWBIE: '신입파티', DUO: '듀오구인',
+  OTHER_GAME: '종겜구인', MERCENARY: '용병구인'
+};
+const LOG_ROOMS = { SQUAD: '스쿼드', DUO: '듀오', OTHER_GAME: '종겜', MERCENARY: '용병' };
+function cleanLogName(value) {
+  return String(value ?? '').replace(/[\r\n\t\u2028\u2029]/g, ' ').trim();
+}
+function logUser(guild, id, fallback) {
+  const member = guild?.members?.cache?.get(id) || fallback;
+  const name = cleanLogName(member?.nickname || member?.nick || member?.displayName || member?.user?.globalName || member?.user?.username || member?.globalName || member?.username);
+  return name ? `@${name}` : `ID:${id}`;
+}
+function logChannel(guild, id, fallback) {
+  const name = cleanLogName((guild?.channels?.cache?.get(id) || fallback)?.name);
+  return name ? `#${name}` : `ID:${id}`;
+}
 function logSetup(session, event, details = '') {
-  const text = `[구인세션] ${event} · ${session.type} · 사용자 ${session.userId} · 채널 ${session.channelId} · 세션 ${session.id} · 단계 ${session.step}`;
-  console.log(details ? `${text} · ${details}` : text);
+  const interaction = session.sourceInteraction;
+  const guild = interaction?.guild;
+  const creator = logUser(guild, session.userId, interaction?.member || interaction?.user);
+  const channel = logChannel(guild, session.channelId, interaction?.channel);
+  const type = LOG_TYPES[session.type] || session.type;
+  const room = session.roomNumber ? ` · ${LOG_ROOMS[session.voiceKind] || session.voiceKind} ${session.roomNumber}번방` : '';
+  const members = session.memberIds?.length && (event.includes('멤버 등록 완료') || event.includes('최종 생성 완료'))
+    ? ` · 참가자 ${session.memberIds.map(id => logUser(guild, id)).join(' / ')}` : '';
+  const text = `[구인세션] ${event} · ${type} · 구인자 ${creator} · ${channel}${room}${members}`;
+  console.log(`${text}${details ? ` · ${details}` : ''} · [사용자 ${session.userId} / 채널 ${session.channelId} / 세션 ${session.id} / 단계 ${session.step}]`);
 }
 
 function clearSession(key, session) {
