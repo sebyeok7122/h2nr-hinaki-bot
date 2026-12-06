@@ -496,6 +496,7 @@ module.exports = {
           });
 
         } catch (error) {
+          if (Number(error.code) === 10008) return;
           console.warn(
             '⚠️ 포인트로그 버튼 비활성화 실패:',
             error.message
