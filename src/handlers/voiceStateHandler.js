@@ -20,6 +20,54 @@ const {
 
 let checkingAllParties = false;
 
+// 같은 대기 사유는 반복 검사 때마다 출력하지 않습니다.
+const waitingReasons = new Map();
+
+function partyLogKey(party) {
+  return `${party.guildId}:${party.recruitmentId}`;
+}
+
+function logWaitingReason(party, reason) {
+  const key = partyLogKey(party);
+  if (waitingReasons.get(key) === reason) return;
+  waitingReasons.set(key, reason);
+  console.log(
+    `⏳ [신입활동 대기] 구인 #${party.recruitmentId} · ${party.voiceKind} ${party.voiceRoomNumber}번방 · ${reason}`
+  );
+}
+
+function clearWaitingReason(party) {
+  waitingReasons.delete(partyLogKey(party));
+}
+
+function getWaitingReason(guild, party, targetChannelId) {
+  if (!party.isActuallyFull || party.memberIds.length !== party.capacity) {
+    return `정원 미충족 또는 상태 불일치 · ${party.memberIds.length}/${party.capacity}명 · 상태 ${party.status}`;
+  }
+
+  const missing = [];
+  const wrongRoom = [];
+  for (const userId of party.memberIds) {
+    const channelId = guild.voiceStates.cache.get(userId)?.channelId;
+    if (!channelId) missing.push(userId);
+    else if (channelId !== targetChannelId) wrongRoom.push(`${userId}(${channelId})`);
+  }
+
+  const reasons = [];
+  if (missing.length) reasons.push(`음성방 미입장 ${missing.join(', ')}`);
+  if (wrongRoom.length) reasons.push(`지정 음성방 불일치 ${wrongRoom.join(', ')}`);
+  return `${reasons.join(' / ') || '음성방 조건 미충족'} · 지정 채널 ${targetChannelId}`;
+}
+
+// 한 파티의 예외가 다른 파티의 정기 검사까지 중단시키지 않도록 분리합니다.
+async function evaluatePartySafely(guild, party) {
+  try {
+    await evaluateNewbieParty(guild, party);
+  } catch (error) {
+    console.error(`❌ [신입활동 검사 실패] 구인 #${party.recruitmentId} · ${party.voiceKind} ${party.voiceRoomNumber}번방:`, error);
+  }
+}
+
 
 function formatSeconds(
   totalSeconds
@@ -311,6 +359,16 @@ async function evaluateNewbieParty(
   guild,
   party
 ) {
+  const beforeProgress =
+    getNewbiePartyProgress(
+      party.recruitmentId
+    );
+
+  if (beforeProgress?.completed) {
+    clearWaitingReason(party);
+    return;
+  }
+
   const targetChannelId =
     getTargetChannelId(
       party
@@ -318,9 +376,7 @@ async function evaluateNewbieParty(
 
 
   if (!targetChannelId) {
-    console.warn(
-      `⚠️ [신입활동] 구인 #${party.recruitmentId}의 음성채널 ID를 찾을 수 없습니다.`
-    );
+    logWaitingReason(party, '지정 음성채널 ID를 찾을 수 없음');
 
     return;
   }
@@ -340,6 +396,7 @@ async function evaluateNewbieParty(
    * 활동 카운트를 즉시 정지합니다.
    */
   if (!allPresent) {
+    logWaitingReason(party, getWaitingReason(guild, party, targetChannelId));
     const result =
       pauseNewbiePartyTimer(
         party.recruitmentId
@@ -359,17 +416,7 @@ async function evaluateNewbieParty(
   }
 
 
-  const beforeProgress =
-    getNewbiePartyProgress(
-      party.recruitmentId
-    );
-
-
-  if (
-    beforeProgress?.completed
-  ) {
-    return;
-  }
+  clearWaitingReason(party);
 
 
   /*
@@ -551,10 +598,17 @@ async function checkAllNewbieParties(
       );
 
 
+    const activeKeys = new Set(parties.map(partyLogKey));
+    for (const key of waitingReasons.keys()) {
+      if (key.startsWith(`${guild.id}:`) && !activeKeys.has(key)) {
+        waitingReasons.delete(key);
+      }
+    }
+
     for (
       const party of parties
     ) {
-      await evaluateNewbieParty(
+      await evaluatePartySafely(
         guild,
         party
       );
@@ -650,7 +704,7 @@ async function handleVoiceStateUpdate(
   for (
     const party of parties
   ) {
-    await evaluateNewbieParty(
+    await evaluatePartySafely(
       guild,
       party
     );
