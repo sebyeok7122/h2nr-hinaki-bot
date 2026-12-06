@@ -32,7 +32,7 @@ function logWaitingReason(party, reason) {
   if (waitingReasons.get(key) === reason) return;
   waitingReasons.set(key, reason);
   console.log(
-    `⏳ [신입활동 대기] 구인 #${party.recruitmentId} · ${party.voiceKind} ${party.voiceRoomNumber}번방 · ${reason}`
+    `⏳ [신입활동 대기] 구인 #${party.recruitmentId} · ${activityLogRoom(party)} · ${reason}`
   );
 }
 
@@ -40,23 +40,44 @@ function clearWaitingReason(party) {
   waitingReasons.delete(partyLogKey(party));
 }
 
+function activityLogName(value) {
+  return String(value ?? '').replace(/[\r\n\t\u2028\u2029]/g, ' ').trim();
+}
+function activityLogMember(guild, id) {
+  const member = guild.members?.cache?.get(id) || guild.voiceStates.cache.get(id)?.member;
+  const name = activityLogName(member?.nickname || member?.displayName || member?.user?.username);
+  return name ? `@${name}(${id})` : id;
+}
+function activityLogChannel(guild, id) {
+  const name = activityLogName(guild.channels?.cache?.get(id)?.name);
+  return name ? `#${name}(${id})` : `ID:${id}`;
+}
+function activityLogRoom(party) {
+  const labels = { SQUAD: '스쿼드', DUO: '듀오', OTHER_GAME: '종겜', MERCENARY: '용병' };
+  return `${labels[party.voiceKind] || party.voiceKind} ${party.voiceRoomNumber}번방`;
+}
 function getWaitingReason(guild, party, targetChannelId) {
   if (!party.isActuallyFull || party.memberIds.length !== party.capacity) {
     return `정원 미충족 또는 상태 불일치 · ${party.memberIds.length}/${party.capacity}명 · 상태 ${party.status}`;
   }
 
   const missing = [];
-  const wrongRoom = [];
+  const wrongRooms = new Map();
   for (const userId of party.memberIds) {
     const channelId = guild.voiceStates.cache.get(userId)?.channelId;
-    if (!channelId) missing.push(userId);
-    else if (channelId !== targetChannelId) wrongRoom.push(`${userId}(${channelId})`);
+    if (!channelId) missing.push(activityLogMember(guild, userId));
+    else if (channelId !== targetChannelId) {
+      if (!wrongRooms.has(channelId)) wrongRooms.set(channelId, []);
+      wrongRooms.get(channelId).push(activityLogMember(guild, userId));
+    }
   }
 
   const reasons = [];
-  if (missing.length) reasons.push(`음성방 미입장 ${missing.join(', ')}`);
-  if (wrongRoom.length) reasons.push(`지정 음성방 불일치 ${wrongRoom.join(', ')}`);
-  return `${reasons.join(' / ') || '음성방 조건 미충족'} · 지정 채널 ${targetChannelId}`;
+  if (missing.length) reasons.push(`음성방 미입장 ${missing.join(' / ')}`);
+  for (const [id, names] of wrongRooms) {
+    reasons.push(`지정 음성방 불일치 · 실제 방 ${activityLogChannel(guild, id)} · 참가자 ${names.join(' / ')}`);
+  }
+  return `${reasons.join(' / ') || '음성방 조건 미충족'} · 지정 방 ${activityLogChannel(guild, targetChannelId)}`;
 }
 
 // 한 파티의 예외가 다른 파티의 정기 검사까지 중단시키지 않도록 분리합니다.
@@ -64,7 +85,7 @@ async function evaluatePartySafely(guild, party) {
   try {
     await evaluateNewbieParty(guild, party);
   } catch (error) {
-    console.error(`❌ [신입활동 검사 실패] 구인 #${party.recruitmentId} · ${party.voiceKind} ${party.voiceRoomNumber}번방:`, error);
+    console.error(`❌ [신입활동 검사 실패] 구인 #${party.recruitmentId} · ${activityLogRoom(party)}:`, error);
   }
 }
 
@@ -449,12 +470,12 @@ async function evaluateNewbieParty(
       wasResume
     ) {
       console.log(
-        `▶️ [신입활동 재개] 구인 #${party.recruitmentId} · ${party.voiceKind} ${party.voiceRoomNumber}번방 · 누적 ${formatSeconds(startResult.progress.accumulatedSeconds)} · 참가자 ${memberNames.join(' / ')}`
+        `▶️ [신입활동 재개] 구인 #${party.recruitmentId} · ${activityLogRoom(party)} · 누적 ${formatSeconds(startResult.progress.accumulatedSeconds)} · 참가자 ${memberNames.join(' / ')}`
       );
 
     } else {
       console.log(
-        `🌱 [신입활동 시작] 구인 #${party.recruitmentId} · ${party.voiceKind} ${party.voiceRoomNumber}번방 · 참가자 ${memberNames.join(' / ')}`
+        `🌱 [신입활동 시작] 구인 #${party.recruitmentId} · ${activityLogRoom(party)} · 참가자 ${memberNames.join(' / ')}`
       );
     }
   }
